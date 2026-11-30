@@ -1,3 +1,6 @@
+import asyncio
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -39,6 +42,21 @@ def test_create_transaction():
     assert body["reference"] == "Invoice 42"
 
 
+def test_concurrent_creates_store_distinct_transactions():
+    async def create_both():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as async_client:
+            return await asyncio.gather(
+                *(async_client.post("/transactions", json=SAMPLE_TX) for _ in range(2))
+            )
+
+    first, second = asyncio.run(create_both())
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] != second.json()["id"]
+    assert client.get("/health").json()["transactions"] == 2
+
+
 def test_create_transaction_rejects_same_account():
     payload = {**SAMPLE_TX, "to_account": SAMPLE_TX["from_account"]}
     response = client.post("/transactions", json=payload)
@@ -48,6 +66,86 @@ def test_create_transaction_rejects_same_account():
 def test_create_transaction_rejects_non_positive_amount():
     response = client.post("/transactions", json={**SAMPLE_TX, "amount": "0"})
     assert response.status_code == 422
+
+
+def test_create_transaction_defaults_currency_and_reference():
+    payload = {k: v for k, v in SAMPLE_TX.items() if k not in ("currency", "reference")}
+    response = client.post("/transactions", json=payload)
+    assert response.status_code == 201
+    body = response.json()
+    assert body["currency"] == "EUR"
+    assert body["reference"] is None
+    assert body["created_at"]
+
+
+@pytest.mark.parametrize("currency", ["EUR", "GBP", "USD"])
+def test_create_transaction_accepts_supported_currencies(currency):
+    response = client.post("/transactions", json={**SAMPLE_TX, "currency": currency})
+    assert response.status_code == 201
+    assert response.json()["currency"] == currency
+
+
+def test_create_transaction_is_persisted():
+    created = client.post("/transactions", json=SAMPLE_TX).json()
+    assert client.get("/health").json()["transactions"] == 1
+    response = client.get(f"/transactions/{created['id']}")
+    assert response.status_code == 200
+    assert response.json() == created
+
+
+def test_create_transaction_same_account_detail_and_not_stored():
+    payload = {**SAMPLE_TX, "to_account": SAMPLE_TX["from_account"]}
+    response = client.post("/transactions", json=payload)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "from_account and to_account must differ"}
+    assert client.get("/health").json()["transactions"] == 0
+
+
+@pytest.mark.parametrize(
+    ("amount", "error_type"),
+    [
+        ("-1.00", "greater_than"),
+        ("NaN", "finite_number"),
+        ("Infinity", "finite_number"),
+        ("abc", "decimal_parsing"),
+    ],
+)
+def test_create_transaction_rejects_invalid_amount(amount, error_type):
+    response = client.post("/transactions", json={**SAMPLE_TX, "amount": amount})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == error_type
+    assert client.get("/health").json()["transactions"] == 0
+
+
+@pytest.mark.parametrize("field", ["from_account", "to_account"])
+def test_create_transaction_rejects_empty_account(field):
+    response = client.post("/transactions", json={**SAMPLE_TX, field: ""})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", field]
+
+
+@pytest.mark.parametrize("field", ["from_account", "to_account", "amount"])
+def test_create_transaction_rejects_missing_required_field(field):
+    payload = {k: v for k, v in SAMPLE_TX.items() if k != field}
+    response = client.post("/transactions", json=payload)
+    assert response.status_code == 422
+    error = response.json()["detail"][0]
+    assert error["type"] == "missing"
+    assert error["loc"] == ["body", field]
+
+
+def test_create_transaction_rejects_unsupported_currency():
+    response = client.post("/transactions", json={**SAMPLE_TX, "currency": "JPY"})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "currency"]
+
+
+def test_create_transaction_reference_max_length():
+    ok = client.post("/transactions", json={**SAMPLE_TX, "reference": "x" * 140})
+    assert ok.status_code == 201
+    too_long = client.post("/transactions", json={**SAMPLE_TX, "reference": "x" * 141})
+    assert too_long.status_code == 422
+    assert too_long.json()["detail"][0]["type"] == "string_too_long"
 
 
 def test_list_transactions():
