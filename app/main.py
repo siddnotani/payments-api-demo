@@ -96,7 +96,7 @@ def health() -> HealthResponse:
     status_code=status.HTTP_201_CREATED,
     tags=["transactions"],
 )
-def create_transaction(payload: TransactionCreate) -> Transaction:
+async def create_transaction(payload: TransactionCreate) -> Transaction:
     if payload.from_account == payload.to_account:
         raise HTTPException(
             status_code=422,

@@ -1,3 +1,6 @@
+import asyncio
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -37,6 +40,21 @@ def test_create_transaction():
     assert body["amount"] == "125.50"
     assert body["currency"] == "EUR"
     assert body["reference"] == "Invoice 42"
+
+
+def test_concurrent_creates_store_distinct_transactions():
+    async def create_both():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as async_client:
+            return await asyncio.gather(
+                *(async_client.post("/transactions", json=SAMPLE_TX) for _ in range(2))
+            )
+
+    first, second = asyncio.run(create_both())
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] != second.json()["id"]
+    assert client.get("/health").json()["transactions"] == 2
 
 
 def test_create_transaction_rejects_same_account():
