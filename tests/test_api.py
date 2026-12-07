@@ -1,6 +1,9 @@
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
+import app.main as api
 from app.main import app, reset_store
 from app.scheduler import JobResult, job
 
@@ -108,6 +111,20 @@ def test_run_job_with_dry_run_false():
     response = client.post("/ops/jobs/heartbeat/run", params={"dry_run": "false"})
     assert response.status_code == 200
     assert response.json()["job"] == "heartbeat"
+
+
+def test_run_job_keeps_sync_work_off_the_event_loop(monkeypatch):
+    def run_job(name: str, *, dry_run: bool) -> JobResult:
+        with pytest.raises(RuntimeError):
+            asyncio.get_running_loop()
+        assert name == "heartbeat"
+        assert dry_run is False
+        return JobResult(processed=1, notes=["done"])
+
+    monkeypatch.setattr(api, "run_job", run_job)
+    response = client.post("/ops/jobs/heartbeat/run", params={"dry_run": "false"})
+    assert response.status_code == 200
+    assert response.json() == {"job": "heartbeat", "processed": 1, "notes": ["done"]}
 
 
 def test_run_job_rejects_invalid_dry_run():

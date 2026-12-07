@@ -12,6 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 import app.jobs  # noqa: F401  (registers in-app jobs)
@@ -122,10 +123,10 @@ def list_jobs() -> list[JobInfo]:
 
 
 @app.post("/ops/jobs/{name}/run", response_model=JobRunResponse, tags=["ops"])
-def trigger_job(name: str, dry_run: bool = True) -> JobRunResponse:
+async def trigger_job(name: str, dry_run: bool = True) -> JobRunResponse:
     if name not in {j.name for j in registered_jobs()}:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {name} not found")
-    result = run_job(name, dry_run=dry_run)
+    result = await run_in_threadpool(run_job, name, dry_run=dry_run)
     return JobRunResponse(job=name, processed=result.processed, notes=result.notes)
 
 
