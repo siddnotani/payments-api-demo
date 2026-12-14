@@ -113,7 +113,7 @@ def create_transaction(payload: TransactionCreate) -> Transaction:
 
 
 @app.get("/ops/jobs", response_model=list[JobInfo], tags=["ops"])
-def list_jobs() -> list[JobInfo]:
+async def list_jobs() -> list[JobInfo]:
     """Jobs migrated onto the in-app scheduler (legacy scripts in jobs/ are not listed)."""
     return [
         JobInfo(name=j.name, schedule=j.schedule, description=j.description)
