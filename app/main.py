@@ -147,7 +147,7 @@ def list_transactions() -> list[Transaction]:
 
 
 @app.get("/transactions/{transaction_id}", response_model=Transaction, tags=["transactions"])
-def get_transaction(transaction_id: str) -> Transaction:
+async def get_transaction(transaction_id: str) -> Transaction:
     tx = _transactions.get(transaction_id)
     if tx is None:
         raise HTTPException(
