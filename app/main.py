@@ -86,7 +86,7 @@ def reset_store() -> None:
 
 
 @app.get("/health", response_model=HealthResponse, tags=["ops"])
-def health() -> HealthResponse:
+async def health() -> HealthResponse:
     return HealthResponse(status="ok", transactions=len(_transactions))
 
 
