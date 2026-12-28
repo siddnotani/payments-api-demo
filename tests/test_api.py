@@ -28,6 +28,14 @@ def test_health_check():
     assert response.json() == {"status": "ok", "transactions": 0}
 
 
+def test_health_check_counts_transactions():
+    assert client.post("/transactions", json=SAMPLE_TX).status_code == 201
+
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "transactions": 1}
+
+
 def test_create_transaction():
     response = client.post("/transactions", json=SAMPLE_TX)
     assert response.status_code == 201
